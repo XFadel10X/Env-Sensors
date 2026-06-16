@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0d0f14">
+<title>ENV MONITOR</title>
+<style>
+/* ═══════════════ TOKENS ═══════════════ */
+:root {
+  --bg:        #0d0f14;
+  --surface:   #161922;
+  --surface2:  #1e2230;
+  --border:    #2a2f3f;
+
+  --temp:      #ff7820;
+  --temp-dim:  #3d1e08;
+  --hum:       #29c4ff;
+  --hum-dim:   #082030;
+  --gaz:       #3dff8a;
+  --gaz-dim:   #083020;
+  --alert:     #ff3b3b;
+  --alert-dim: #2a0808;
+  --ok:        #3dff8a;
+
+  --text:      #e8ecf5;
+  --text2:     #7a82a0;
+  --text3:     #3e4558;
+
+  --font-mono: 'SF Mono', 'Fira Mono', 'Consolas', monospace;
+  --font-ui:   system-ui, -apple-system, sans-serif;
+
+  --r-card:    16px;
+  --r-bar:     99px;
+}
+
+/* ═══════════════ RESET ═══════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-ui); overflow-x: hidden; }
+button { font-family: inherit; cursor: pointer; border: none; }
+
+/* ═══════════════ LAYOUT ═══════════════ */
+.app { display: flex; flex-direction: column; min-height: 100dvh; max-width: 430px; margin: 0 auto; padding: 0 16px 100px; }
+
+/* ═══════════════ TOPBAR ═══════════════ */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 52px 0 16px;
+  position: sticky; top: 0; z-index: 10;
+  background: linear-gradient(to bottom, var(--bg) 80%, transparent);
+}
+.topbar-title { font-size: 11px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--text2); }
+.ble-dot {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 11px; font-weight: 600; letter-spacing: .06em;
+}
+.ble-dot .dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--text3); transition: background .4s, box-shadow .4s;
+}
+.ble-dot.connected .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.ble-dot .label { color: var(--text2); }
+.ble-dot.connected .label { color: var(--ok); }
+
+/* ═══════════════ STATUS BANNER ═══════════════ */
+.status-banner {
+  display: none; align-items: center; gap: 10px;
+  padding: 12px 16px; border-radius: var(--r-card);
+  margin-bottom: 16px; font-size: 13px; font-weight: 600;
+  animation: slideIn .3s ease;
+}
+.status-banner.show { display: flex; }
+.status-banner.alert { background: var(--alert-dim); border: 1px solid var(--alert); color: var(--alert); }
+.status-banner.ok    { background: #0a2018; border: 1px solid var(--ok); color: var(--ok); }
+.status-banner svg   { flex-shrink: 0; }
+
+@keyframes slideIn { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+
+/* ═══════════════ GAUGE CARDS ═══════════════ */
+.cards { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 18px 20px 16px;
+  transition: border-color .3s, background .3s;
+  position: relative; overflow: hidden;
+}
+.card.alert-state { border-color: var(--alert); background: color-mix(in srgb, var(--alert-dim) 60%, var(--surface)); }
+.card::before { content:''; position:absolute; inset:0; opacity:0; background: linear-gradient(120deg, transparent 60%, var(--accent) 100%); transition: opacity .4s; pointer-events:none; }
+.card:hover::before { opacity:.06; }
+
+.card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
+.card-label { display: flex; align-items: center; gap: 8px; }
+.card-icon {
+  width: 34px; height: 34px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 17px;
+}
+.card-name { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text2); }
+.card-sub  { font-size: 10px; color: var(--text3); margin-top: 2px; }
+
+.card-value {
+  font-family: var(--font-mono); font-size: 36px; font-weight: 700;
+  line-height: 1; letter-spacing: -.02em;
+  transition: color .3s;
+}
+.card-unit { font-size: 14px; font-weight: 500; color: var(--text2); margin-left: 3px; }
+
+.card-badge {
+  font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+  padding: 4px 9px; border-radius: 99px; border: 1px solid var(--border); color: var(--text3);
+  transition: all .3s; white-space: nowrap;
+}
+.card-badge.danger { background: var(--alert-dim); border-color: var(--alert); color: var(--alert); animation: pulse 1.2s ease-in-out infinite; }
+.card-badge.good   { background: #0a2018; border-color: var(--ok); color: var(--ok); }
+
+@keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.5;} }
+
+/* Barre de progression */
+.bar-wrap { margin-top: 4px; }
+.bar-track {
+  height: 6px; border-radius: var(--r-bar);
+  background: var(--surface2); overflow: hidden; position: relative;
+}
+.bar-fill {
+  height: 100%; border-radius: var(--r-bar);
+  background: var(--accent, #fff);
+  transition: width .8s cubic-bezier(.4,0,.2,1);
+  position: relative;
+}
+.bar-fill::after {
+  content:''; position:absolute; right:0; top:0; bottom:0; width:12px;
+  background: linear-gradient(to right, transparent, rgba(255,255,255,.3));
+  border-radius: 0 var(--r-bar) var(--r-bar) 0;
+}
+.bar-footer { display: flex; justify-content: space-between; margin-top: 7px; font-size: 10px; color: var(--text3); font-family: var(--font-mono); }
+
+/* ═══════════════ MINI SPARKLINE ═══════════════ */
+.sparkline { width: 100%; height: 32px; margin: 6px 0 -2px; }
+
+/* ═══════════════ CONTROL CARD ═══════════════ */
+.control-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r-card); padding: 18px 20px;
+  margin-bottom: 16px;
+}
+.control-title { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text2); margin-bottom: 14px; }
+
+.toggle-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 0;
+}
+.toggle-row + .toggle-row { border-top: 1px solid var(--border); }
+.toggle-info { display: flex; align-items: center; gap: 12px; }
+.toggle-icon { font-size: 20px; width: 36px; text-align: center; }
+.toggle-name  { font-size: 14px; font-weight: 600; }
+.toggle-desc  { font-size: 11px; color: var(--text2); margin-top: 2px; }
+
+/* iOS-style toggle */
+.switch { position:relative; display:inline-block; width:50px; height:28px; flex-shrink:0; }
+.switch input { opacity:0; width:0; height:0; }
+.slider {
+  position:absolute; inset:0; border-radius:14px;
+  background: var(--surface2); border: 1px solid var(--border);
+  transition: .3s; cursor: pointer;
+}
+.slider::before {
+  content:''; position:absolute;
+  width:22px; height:22px; left:2px; top:2px;
+  background:#fff; border-radius:50%;
+  transition: .3s cubic-bezier(.4,0,.2,1);
+  box-shadow: 0 1px 4px rgba(0,0,0,.4);
+}
+.switch input:checked + .slider { background: var(--ok); border-color: var(--ok); }
+.switch input:checked + .slider::before { transform: translateX(22px); }
+
+/* ═══════════════ CONNECT BUTTON ═══════════════ */
+.connect-wrap { display: flex; justify-content: center; padding: 8px 0 4px; }
+.connect-btn {
+  display: flex; align-items: center; gap: 10px;
+  padding: 14px 28px; border-radius: 99px;
+  background: linear-gradient(135deg, #1e2230 0%, #252b40 100%);
+  border: 1px solid var(--border);
+  color: var(--text); font-size: 14px; font-weight: 600;
+  transition: all .2s;
+}
+.connect-btn:hover { transform: translateY(-1px); border-color: #4a5270; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.connect-btn:active { transform: translateY(0); }
+.connect-btn.connecting { animation: spin-border 1s linear infinite; }
+.connect-btn svg { flex-shrink: 0; }
+
+@keyframes spin-border { to { transform: rotate(360deg); } }
+
+/* ═══════════════ BOTTOM NAV (fake — single page) ═══════════════ */
+.bottomnav {
+  position: fixed; bottom: 0; left: 0; right: 0;
+  background: rgba(13,15,20,.92); backdrop-filter: blur(20px);
+  border-top: 1px solid var(--border);
+  display: flex; justify-content: center; padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+}
+.nav-info { font-size: 11px; color: var(--text3); letter-spacing: .06em; }
+.nav-info span { color: var(--text2); }
+
+/* ═══════════════ EMPTY STATE ═══════════════ */
+.empty-state { text-align: center; padding: 48px 24px; color: var(--text3); }
+.empty-state .icon { font-size: 48px; margin-bottom: 16px; opacity: .4; }
+.empty-state h3 { font-size: 16px; font-weight: 600; color: var(--text2); margin-bottom: 8px; }
+.empty-state p { font-size: 13px; line-height: 1.6; }
+
+/* ═══════════════ NOTIF TOAST ═══════════════ */
+.toast-container { position: fixed; top: 16px; left: 16px; right: 16px; z-index: 100; display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: 430px; margin: 0 auto; }
+.toast {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 14px; padding: 14px 16px;
+  display: flex; align-items: center; gap: 12px;
+  font-size: 13px; pointer-events: all;
+  box-shadow: 0 8px 32px rgba(0,0,0,.5);
+  animation: toastIn .3s ease;
+}
+.toast.alert { border-color: var(--alert); }
+.toast-icon { font-size: 20px; flex-shrink: 0; }
+.toast-body { flex: 1; }
+.toast-title { font-weight: 700; }
+.toast-msg   { color: var(--text2); margin-top: 2px; font-size: 12px; }
+.toast-close { color: var(--text3); font-size: 18px; padding: 2px 6px; cursor: pointer; }
+@keyframes toastIn { from { opacity:0; transform:translateY(-12px) scale(.96); } to { opacity:1; transform:none; } }
+@keyframes toastOut { to { opacity:0; transform:translateY(-12px) scale(.96); } }
+
+/* ═══════════════ ANIM ═══════════════ */
+@keyframes fadeUp { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
+.card { animation: fadeUp .4s ease both; }
+.card:nth-child(1) { animation-delay: .05s; }
+.card:nth-child(2) { animation-delay: .10s; }
+.card:nth-child(3) { animation-delay: .15s; }
+</style>
+</head>
+<body>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<div class="app">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="topbar-title">ENV MONITOR</div>
+    <div class="ble-dot" id="bleDot">
+      <div class="dot"></div>
+      <span class="label" id="bleLabel">Déconnecté</span>
+    </div>
+  </div>
+
+  <!-- STATUS BANNER -->
+  <div class="status-banner ok show" id="statusBanner">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+      <circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M5 8l2 2 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span id="statusText">Tout est normal — air sain</span>
+  </div>
+
+  <!-- GAUGE CARDS -->
+  <div class="cards" id="cards">
+
+    <!-- TEMPÉRATURE -->
+    <div class="card" id="card-temp" style="--accent: var(--temp);">
+      <div class="card-header">
+        <div class="card-label">
+          <div class="card-icon" style="background:var(--temp-dim); color:var(--temp);">🌡</div>
+          <div>
+            <div class="card-name">Température</div>
+            <div class="card-sub">Seuil d'alerte : 35 °C</div>
+          </div>
+        </div>
+        <div class="card-badge" id="badge-temp">Normal</div>
+      </div>
+      <div class="card-value" id="val-temp" style="color:var(--temp);">
+        --<span class="card-unit">°C</span>
+      </div>
+      <svg class="sparkline" id="spark-temp"></svg>
+      <div class="bar-wrap">
+        <div class="bar-track">
+          <div class="bar-fill" id="bar-temp" style="width:0%; background: linear-gradient(90deg, var(--temp-dim), var(--temp));"></div>
+        </div>
+        <div class="bar-footer">
+          <span>0 °C</span><span id="pct-temp">—</span><span>50 °C</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- HUMIDITÉ -->
+    <div class="card" id="card-hum" style="--accent: var(--hum);">
+      <div class="card-header">
+        <div class="card-label">
+          <div class="card-icon" style="background:var(--hum-dim); color:var(--hum);">💧</div>
+          <div>
+            <div class="card-name">Humidité</div>
+            <div class="card-sub">Seuil d'alerte : 80 %</div>
+          </div>
+        </div>
+        <div class="card-badge" id="badge-hum">Normal</div>
+      </div>
+      <div class="card-value" id="val-hum" style="color:var(--hum);">
+        --<span class="card-unit">%</span>
+      </div>
+      <svg class="sparkline" id="spark-hum"></svg>
+      <div class="bar-wrap">
+        <div class="bar-track">
+          <div class="bar-fill" id="bar-hum" style="width:0%; background: linear-gradient(90deg, var(--hum-dim), var(--hum));"></div>
+        </div>
+        <div class="bar-footer">
+          <span>0 %</span><span id="pct-hum">—</span><span>100 %</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- GAZ -->
+    <div class="card" id="card-gaz" style="--accent: var(--gaz);">
+      <div class="card-header">
+        <div class="card-label">
+          <div class="card-icon" style="background:var(--gaz-dim); color:var(--gaz);">☁️</div>
+          <div>
+            <div class="card-name">Qualité de l'air</div>
+            <div class="card-sub">MQ2 · Seuil d'alerte : 60 %</div>
+          </div>
+        </div>
+        <div class="card-badge" id="badge-gaz">Normal</div>
+      </div>
+      <div class="card-value" id="val-gaz" style="color:var(--gaz);">
+        --<span class="card-unit">ppm</span>
+      </div>
+      <svg class="sparkline" id="spark-gaz"></svg>
+      <div class="bar-wrap">
+        <div class="bar-track">
+          <div class="bar-fill" id="bar-gaz" style="width:0%; background: linear-gradient(90deg, var(--gaz-dim), var(--gaz));"></div>
+        </div>
+        <div class="bar-footer">
+          <span>Air pur</span><span id="pct-gaz">—</span><span>Danger</span>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /cards -->
+
+  <!-- CONTRÔLES -->
+  <div class="control-card">
+    <div class="control-title">Paramètres de la boîte</div>
+
+    <div class="toggle-row">
+      <div class="toggle-info">
+        <div class="toggle-icon">🔔</div>
+        <div>
+          <div class="toggle-name">Buzzer physique</div>
+          <div class="toggle-desc">Activer le buzzer de la boîte en cas d'alerte</div>
+        </div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="togBuzzer" checked onchange="sendCmd('BZ', this.checked)">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="toggle-row">
+      <div class="toggle-info">
+        <div class="toggle-icon">📱</div>
+        <div>
+          <div class="toggle-name">Notifications app</div>
+          <div class="toggle-desc">Recevoir des alertes push sur ce téléphone</div>
+        </div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="togNotif" checked onchange="toggleNotifications(this.checked)">
+        <span class="slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <!-- CONNECT BUTTON -->
+  <div class="connect-wrap">
+    <button class="connect-btn" id="connectBtn" onclick="connectBLE()">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6.5 6.5l11 11M17.5 6.5L12 12l5.5 5.5M6.5 6.5L12 12l-5.5 5.5"/>
+      </svg>
+      <span id="connectLabel">Connecter via Bluetooth</span>
+    </button>
+  </div>
+
+</div><!-- /app -->
+
+<!-- BOTTOM INFO -->
+<div class="bottomnav">
+  <div class="nav-info">Dernière mise à jour : <span id="lastUpdate">—</span></div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════════════
+const BLE_SVC  = '4fafc201-1fb5-459e-8fcc-c5c9c3319100';
+const BLE_DATA = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+const BLE_CMD  = 'beb5483e-36e1-4688-b7f5-ea07361b26a9';
+
+let bleDevice    = null;
+let bleServer    = null;
+let cmdChar      = null;
+let connected    = false;
+let notifEnabled = true;
+let prevAlerts   = { temp: false, hum: false, gaz: false };
+
+// Historique sparklines (max 30 points)
+const history = { temp: [], hum: [], gaz: [] };
+const MAX_H = 30;
+
+// ═══════════════════════════════════════════════════════════════════
+//  BLE
+// ═══════════════════════════════════════════════════════════════════
+async function connectBLE() {
+  if (!navigator.bluetooth) {
+    showToast('Bluetooth non disponible', 'Utilisez Chrome sur Android ou Web Bluetooth.', '⚠️', true);
+    return;
+  }
+  if (connected) { disconnectBLE(); return; }
+
+  const btn = document.getElementById('connectBtn');
+  document.getElementById('connectLabel').textContent = 'Connexion…';
+  btn.disabled = true;
+
+  try {
+    bleDevice = await navigator.bluetooth.requestDevice({
+      filters: [{ name: 'EnvMonitor' }],
+      optionalServices: [BLE_SVC]
+    });
+    bleDevice.addEventListener('gattserverdisconnected', onDisconnected);
+
+    bleServer = await bleDevice.gatt.connect();
+    const svc  = await bleServer.getPrimaryService(BLE_SVC);
+    const data = await svc.getCharacteristic(BLE_DATA);
+    cmdChar    = await svc.getCharacteristic(BLE_CMD);
+
+    await data.startNotifications();
+    data.addEventListener('characteristicvaluechanged', onData);
+
+    setConnected(true);
+    showToast('Connecté !', bleDevice.name + ' · BLE actif', '✅');
+  } catch (e) {
+    setConnected(false);
+    if (e.name !== 'NotFoundError')
+      showToast('Échec connexion', e.message, '❌', true);
+  }
+  btn.disabled = false;
+}
+
+function onDisconnected() { setConnected(false); showToast('Déconnecté', 'Appareil hors portée', '📡', true); }
+
+async function disconnectBLE() {
+  if (bleDevice?.gatt?.connected) { bleDevice.gatt.disconnect(); }
+  setConnected(false);
+}
+
+function onData(e) {
+  const raw = new TextDecoder().decode(e.target.value);
+  try {
+    const d = JSON.parse(raw);
+    updateUI(d);
+  } catch(_) {}
+}
+
+async function sendCmd(key, val) {
+  if (!cmdChar) return;
+  const str = `${key}:${val ? '1' : '0'}`;
+  await cmdChar.writeValue(new TextEncoder().encode(str));
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  UI UPDATE
+// ═══════════════════════════════════════════════════════════════════
+function updateUI(d) {
+  // Température
+  updateCard('temp', d.t.toFixed(1), '°C', d.tp, d.at===1, '°C', 0, 50);
+  // Humidité
+  updateCard('hum',  d.h.toFixed(1), '%',  d.hp, d.ah===1, '%', 0, 100);
+  // Gaz
+  updateCard('gaz',  d.g,            'ppm',d.gp, d.ag===1, 'ppm', 0, 100);
+
+  // Buzzer toggle sync
+  document.getElementById('togBuzzer').checked = d.bz === 1;
+
+  // Histoire
+  push(history.temp, d.t);
+  push(history.hum,  d.h);
+  push(history.gaz,  d.gp);
+  drawSparkline('spark-temp', history.temp, getComputedStyle(document.documentElement).getPropertyValue('--temp').trim());
+  drawSparkline('spark-hum',  history.hum,  getComputedStyle(document.documentElement).getPropertyValue('--hum').trim());
+  drawSparkline('spark-gaz',  history.gaz,  getComputedStyle(document.documentElement).getPropertyValue('--gaz').trim());
+
+  // Status banner + notifications
+  const anyAlert = d.at||d.ah||d.ag;
+  const banner = document.getElementById('statusBanner');
+  const stxt   = document.getElementById('statusText');
+  if (anyAlert) {
+    banner.className = 'status-banner alert show';
+    let parts = [];
+    if (d.at) parts.push('Température élevée');
+    if (d.ah) parts.push('Humidité excessive');
+    if (d.ag) parts.push('Gaz détecté');
+    stxt.textContent = '⚠ Alerte — ' + parts.join(' · ');
+  } else {
+    banner.className = 'status-banner ok show';
+    stxt.textContent = '✓ Tout est normal — air sain';
+  }
+
+  // Notifications push
+  if (notifEnabled) {
+    if (d.at && !prevAlerts.temp) notify('🌡 Température critique', `${d.t.toFixed(1)} °C — seuil 35 °C dépassé`);
+    if (d.ah && !prevAlerts.hum)  notify('💧 Humidité critique',    `${d.h.toFixed(1)} % — seuil 80 % dépassé`);
+    if (d.ag && !prevAlerts.gaz)  notify('☁️ Qualité de l\'air',   `Niveau gaz ${d.gp} % — dangereux`);
+  }
+  prevAlerts = { temp: !!d.at, hum: !!d.ah, gaz: !!d.ag };
+
+  // Timestamp
+  document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString('fr-FR');
+}
+
+function updateCard(id, valStr, unit, pct, isAlert, unitDisplay, min, max) {
+  document.getElementById('val-' + id).innerHTML = valStr + `<span class="card-unit">${unitDisplay}</span>`;
+  document.getElementById('bar-' + id).style.width = pct + '%';
+  document.getElementById('pct-' + id).textContent = pct + '%';
+  const badge = document.getElementById('badge-' + id);
+  const card  = document.getElementById('card-' + id);
+  if (isAlert) {
+    badge.textContent = 'DANGER';
+    badge.className = 'card-badge danger';
+    card.classList.add('alert-state');
+  } else {
+    badge.textContent = 'Normal';
+    badge.className = 'card-badge good';
+    card.classList.remove('alert-state');
+  }
+}
+
+function push(arr, val) { arr.push(val); if (arr.length > MAX_H) arr.shift(); }
+
+function drawSparkline(id, data, color) {
+  const el = document.getElementById(id);
+  if (!el || data.length < 2) return;
+  const W = el.clientWidth || 300, H = 32;
+  const min = Math.min(...data), max = Math.max(...data);
+  const range = max - min || 1;
+  const pts = data.map((v, i) => {
+    const x = (i / (data.length - 1)) * W;
+    const y = H - 2 - ((v - min) / range) * (H - 4);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  el.innerHTML = `
+    <defs>
+      <linearGradient id="g${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${color}" stop-opacity=".25"/>
+        <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" opacity=".9"/>
+  `;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  NOTIFICATIONS
+// ═══════════════════════════════════════════════════════════════════
+async function toggleNotifications(on) {
+  notifEnabled = on;
+  if (on && Notification.permission === 'default') {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      document.getElementById('togNotif').checked = false;
+      notifEnabled = false;
+      showToast('Notifications refusées', 'Activez-les dans les réglages du navigateur.', '⚠️', true);
+    }
+  }
+}
+
+function notify(title, body) {
+  // Toast in-app toujours
+  showToast(title, body, '⚠️', true);
+  // Push si permission
+  if (Notification.permission === 'granted') {
+    new Notification(title, { body, icon: '⚠️', badge: '⚠️', tag: title });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  TOAST
+// ═══════════════════════════════════════════════════════════════════
+function showToast(title, msg, icon = '✅', isAlert = false) {
+  const container = document.getElementById('toastContainer');
+  const t = document.createElement('div');
+  t.className = 'toast' + (isAlert ? ' alert' : '');
+  t.innerHTML = `
+    <div class="toast-icon">${icon}</div>
+    <div class="toast-body">
+      <div class="toast-title">${title}</div>
+      <div class="toast-msg">${msg}</div>
+    </div>
+    <span class="toast-close" onclick="this.parentElement.remove()">×</span>
+  `;
+  container.appendChild(t);
+  setTimeout(() => { t.style.animation = 'toastOut .3s ease forwards'; setTimeout(() => t.remove(), 300); }, 4500);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  CONNECTED STATE
+// ═══════════════════════════════════════════════════════════════════
+function setConnected(c) {
+  connected = c;
+  const dot  = document.getElementById('bleDot');
+  const lbl  = document.getElementById('bleLabel');
+  const btn  = document.getElementById('connectBtn');
+  const cLbl = document.getElementById('connectLabel');
+  dot.className  = 'ble-dot' + (c ? ' connected' : '');
+  lbl.textContent = c ? 'Connecté' : 'Déconnecté';
+  cLbl.textContent = c ? 'Déconnecter' : 'Connecter via Bluetooth';
+  if (!c) {
+    // Reset cards
+    ['temp','hum','gaz'].forEach(id => {
+      document.getElementById('val-'+id).innerHTML = '--<span class="card-unit">' + (id==='temp'?'°C':id==='hum'?'%':'ppm') + '</span>';
+      document.getElementById('bar-'+id).style.width = '0%';
+      document.getElementById('pct-'+id).textContent = '—';
+      document.getElementById('badge-'+id).className = 'card-badge';
+      document.getElementById('badge-'+id).textContent = '—';
+      document.getElementById('card-'+id).classList.remove('alert-state');
+    });
+    document.getElementById('lastUpdate').textContent = '—';
+    document.getElementById('statusBanner').className = 'status-banner';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  DÉMO (mode sans bluetooth pour prévisualiser)
+// ═══════════════════════════════════════════════════════════════════
+let demoMode = false;
+let demoT = 0;
+
+function startDemo() {
+  demoMode = true;
+  setConnected(true);
+  showToast('Mode démo activé', 'Les données sont simulées', '🎭');
+  function tick() {
+    if (!demoMode) return;
+    demoT += 0.04;
+    const t  = 22 + Math.sin(demoT * 0.7) * 8;
+    const h  = 55 + Math.sin(demoT * 0.4) * 20;
+    const g  = 300 + Math.sin(demoT * 0.3) * 200;
+    const tp = Math.round((t+5)/55*100);
+    const hp = Math.round(h);
+    const gp = Math.round((g-200)/2800*100);
+    updateUI({
+      t, h, g,
+      tp, hp, gp,
+      at: t>35 ? 1:0,
+      ah: h>80 ? 1:0,
+      ag: gp>60 ? 1:0,
+      bz: 1
+    });
+    setTimeout(tick, 1200);
+  }
+  tick();
+}
+
+// Double-tap titre = démo
+let tapCount = 0;
+document.querySelector('.topbar-title').addEventListener('click', () => {
+  tapCount++;
+  if (tapCount >= 2) { tapCount = 0; startDemo(); }
+  setTimeout(() => tapCount = 0, 500);
+});
+
+// Demander permission notif au chargement
+window.addEventListener('load', () => {
+  if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission();
+  }
+});
+</script>
+</body>
+</html>
